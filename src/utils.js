@@ -20,6 +20,17 @@ export function number(value) {
   return Number(value || 0).toLocaleString('en-US');
 }
 
+/** Mask an e-mail for display: rezwanulh02@gmail.com -> r•••••••••2@gmail.com */
+export function maskEmail(value = '') {
+  const email = String(value ?? '').trim();
+  const at = email.indexOf('@');
+  if (at <= 0) return email ? '•••' : '';
+  const local = email.slice(0, at);
+  const domain = email.slice(at);
+  if (local.length <= 2) return `${local[0] || '•'}•••${domain}`;
+  return `${local[0]}${'•'.repeat(Math.max(3, local.length - 2))}${local.slice(-1)}${domain}`;
+}
+
 export function maskCard(card = '') {
   const digits = String(card);
   if (digits.length < 8) return digits;
@@ -33,6 +44,26 @@ export function formatCardInput(value = '') {
     .replace(/(.{4})/g, '$1 ')
     .trim();
 }
+
+/**
+ * Normalise a Bangladeshi mobile number to the local 11-digit form.
+ * Accepts 01XXXXXXXXX, 8801XXXXXXXXX and +8801XXXXXXXXX, plus spaces,
+ * dashes or brackets used for readability.
+ */
+export function normaliseMobile(value = '') {
+  let digits = String(value ?? '').trim().replace(/[\s()\-]/g, '');
+  if (digits.startsWith('+880')) digits = `0${digits.slice(4)}`;
+  else if (digits.startsWith('880')) digits = `0${digits.slice(3)}`;
+  else if (digits.startsWith('+88')) digits = digits.slice(3);
+  else if (digits.startsWith('88') && digits.length === 13) digits = digits.slice(2);
+  return digits;
+}
+
+export function isValidBdMobile(value = '') {
+  return /^01[3-9]\d{8}$/.test(String(value ?? '').trim());
+}
+
+export const PAYMENT_METHODS = ['bKash', 'Nagad', 'Rocket'];
 
 export function prettyDate(value) {
   const parsed = new Date(value);

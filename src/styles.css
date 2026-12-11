@@ -1360,6 +1360,53 @@ input[type="datetime-local"] {
   flex-wrap: wrap;
 }
 
+.otp-summary {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.otp-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.82rem;
+}
+
+.otp-summary span {
+  color: var(--muted);
+}
+
+.otp-summary strong {
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.otp-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: -4px;
+}
+
+.otp-countdown {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.otp-countdown.is-expired {
+  color: var(--danger);
+}
+
 .amount-input {
   position: relative;
   display: flex;

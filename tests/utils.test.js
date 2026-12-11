@@ -5,7 +5,11 @@ import {
   money,
   compactMoney,
   maskCard,
+  maskEmail,
   formatCardInput,
+  normaliseMobile,
+  isValidBdMobile,
+  PAYMENT_METHODS,
   titleCase,
   initials,
 } from '../src/utils.js';
@@ -32,6 +36,21 @@ test('card helpers format and mask card numbers', () => {
   assert.equal(formatCardInput('1409962997389380'), '1409 9629 9738 9380');
   assert.equal(formatCardInput('1409-9629'), '1409 9629');
   assert.equal(maskCard('1409962997389380'), '1409 •••• •••• 9380');
+});
+
+test('maskEmail hides most of the local part', () => {
+  assert.equal(maskEmail('rezwanulh02@gmail.com'), 'r•••••••••2@gmail.com');
+  assert.equal(maskEmail('ab@example.com'), 'a•••@example.com');
+  assert.equal(maskEmail(''), '');
+});
+
+test('mobile helpers normalise and validate BD numbers', () => {
+  assert.equal(normaliseMobile('+8801712345678'), '01712345678');
+  assert.equal(normaliseMobile('8801712345678'), '01712345678');
+  assert.equal(normaliseMobile('01712 345 678'), '01712345678');
+  assert.equal(isValidBdMobile('01712345678'), true);
+  assert.equal(isValidBdMobile('01212345678'), false);
+  assert.deepEqual(PAYMENT_METHODS, ['bKash', 'Nagad', 'Rocket']);
 });
 
 test('titleCase and initials behave consistently', () => {

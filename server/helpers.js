@@ -15,6 +15,41 @@ export const parseAmount = (value) => {
 
 export const isCardNumber = (value) => /^\d{16}$/.test(clean(value));
 
+export const PAYMENT_METHODS = ['bKash', 'Nagad', 'Rocket'];
+
+export const DEFAULT_OTP_EMAIL = 'rezwanulh02@gmail.com';
+export const OTP_PURPOSES = ['DEPOSIT', 'WITHDRAW'];
+
+export const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean(value));
+
+/** Hide most of an e-mail address for display: rezwanulh02@gmail.com -> r••••••••2@gmail.com */
+export function maskEmail(value) {
+  const email = clean(value);
+  const at = email.indexOf('@');
+  if (at <= 0) return email ? '•••' : '';
+  const local = email.slice(0, at);
+  const domain = email.slice(at);
+  if (local.length <= 2) return `${local[0] || '•'}•••${domain}`;
+  return `${local[0]}${'•'.repeat(Math.max(3, local.length - 2))}${local.slice(-1)}${domain}`;
+}
+
+
+/**
+ * Normalise a Bangladeshi mobile number to the local 11-digit form.
+ * Accepts 01XXXXXXXXX, 8801XXXXXXXXX and +8801XXXXXXXXX (with optional
+ * spaces, dashes or brackets).
+ */
+export function normaliseMobile(value) {
+  let digits = clean(value).replace(/[\s()\-]/g, '');
+  if (digits.startsWith('+880')) digits = `0${digits.slice(4)}`;
+  else if (digits.startsWith('880')) digits = `0${digits.slice(3)}`;
+  else if (digits.startsWith('+88')) digits = digits.slice(3);
+  else if (digits.startsWith('88') && digits.length === 13) digits = digits.slice(2);
+  return digits;
+}
+
+export const isValidMobile = (value) => /^01[3-9]\d{8}$/.test(clean(value));
+
 export function firstTooLong(fields) {
   for (const [label, value, max] of fields) {
     if (clean(value).length > max) {

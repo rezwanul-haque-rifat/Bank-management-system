@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './env.js';
 import jwt from 'jsonwebtoken';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { pool } from './db.js';

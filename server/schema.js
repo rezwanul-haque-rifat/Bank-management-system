@@ -12,6 +12,65 @@ export async function ensureSchema() {
   await pool.query('create index if not exists bank_pin_idx on bank (pin)');
   await pool.query('create index if not exists login_card_idx on login (card_num)');
 
+  // Payment details for Deposit/Withdraw.
+  //
+  // The desktop client already writes these columns, so this is intentionally
+  // additive and idempotent: legacy rows keep NULL payment details and every
+  // existing balance/ledger entry is left untouched. `wallet_number` is a
+  // previous name for the same concept and is renamed only when necessary.
+  await pool.query(
+    `do $$
+     begin
+       if exists (
+         select 1 from information_schema.columns
+          where table_schema = 'public' and table_name = 'bank' and column_name = 'wallet_number'
+       ) and not exists (
+         select 1 from information_schema.columns
+          where table_schema = 'public' and table_name = 'bank' and column_name = 'mobile_number'
+       ) then
+         alter table bank rename column wallet_number to mobile_number;
+       end if;
+     end $$;`
+  );
+  await pool.query(
+    `alter table bank
+       add column if not exists payment_method varchar(20),
+       add column if not exists mobile_number  varchar(20),
+       add column if not exists transaction_id varchar(60)`
+  );
+
+  // Enforce Transaction ID uniqueness in the database. PostgreSQL unique
+  // constraints permit multiple NULLs, so legacy rows without a Transaction
+  // ID remain valid. If an old database somehow contains duplicate IDs we do
+  // not delete history; we log a clear warning instead of failing startup.
+  const duplicateIds = await pool.query(
+    `select transaction_id
+       from bank
+      where transaction_id is not null
+      group by transaction_id
+     having count(*) > 1
+      limit 1`
+  );
+  if (duplicateIds.rowCount === 0) {
+    await pool.query(
+      `do $$
+       begin
+         if not exists (
+           select 1 from pg_constraint
+            where conname = 'bank_transaction_id_key'
+              and conrelid = 'bank'::regclass
+         ) then
+           alter table bank add constraint bank_transaction_id_key unique (transaction_id);
+         end if;
+       end $$;`
+    );
+  } else {
+    console.warn(
+      'bank.transaction_id contains duplicate values; the unique constraint was not added. ' +
+        'Resolve the duplicates before relying on Transaction ID uniqueness.'
+    );
+  }
+
   // Money transfer audit trail (also created by earlier versions).
   await pool.query(
     `create table if not exists transfers (
@@ -157,6 +216,84 @@ export async function ensureSchema() {
        state      varchar(50),
        updated_at timestamptz not null default now()
      )`
+  );
+
+  // One-time passwords for high-value deposit / withdrawal verification.
+  // Only the SHA-256 hash is stored; the plain code never touches the database.
+  await pool.query(
+    `create table if not exists otp_verifications (
+       id           serial primary key,
+       card_number  varchar(30),
+       email        varchar(120) not null,
+       purpose      varchar(20) not null,
+       otp_hash     text not null,
+       expires_at   timestamptz not null,
+       verified     boolean default false,
+       created_at   timestamptz default now()
+     )`
+  );
+  // `create table if not exists` never changes an existing table. Earlier
+  // builds of this app stored the OTP destination in `mobile_number`, so a
+  // database created by one of those builds would make every send-otp insert
+  // fail with: column "email" of relation "otp_verifications" does not exist.
+  // Reconcile the legacy shape before using the table.
+  await pool.query(
+    `do $$
+     declare
+       has_email  boolean;
+       has_mobile boolean;
+     begin
+       select exists (
+         select 1 from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'otp_verifications'
+            and column_name = 'email'
+       ) into has_email;
+       select exists (
+         select 1 from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'otp_verifications'
+            and column_name = 'mobile_number'
+       ) into has_mobile;
+
+       if not has_email and has_mobile then
+         alter table otp_verifications rename column mobile_number to email;
+       end if;
+     end $$;`
+  );
+  await pool.query(
+    `alter table otp_verifications
+       add column if not exists card_number varchar(30),
+       add column if not exists email       varchar(120),
+       add column if not exists purpose     varchar(20),
+       add column if not exists otp_hash    text,
+       add column if not exists expires_at  timestamptz,
+       add column if not exists verified    boolean default false,
+       add column if not exists created_at  timestamptz default now()`
+  );
+  // If both legacy columns existed, keep the e-mail column populated.
+  await pool.query(
+    `do $$
+     begin
+       if exists (
+         select 1 from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'otp_verifications'
+            and column_name = 'mobile_number'
+       ) then
+         execute 'update otp_verifications
+                     set email = mobile_number
+                   where email is null and mobile_number is not null';
+       end if;
+     end $$;`
+  );
+  await pool.query(
+    `create index if not exists otp_lookup_idx
+       on otp_verifications (email, purpose, verified, expires_at)`
+  );
+  await pool.query(
+    `create index if not exists otp_card_idx
+       on otp_verifications (card_number, purpose, created_at desc)`
   );
 
   // Customer preferences.

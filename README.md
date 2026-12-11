@@ -18,6 +18,7 @@ modern banking product.
 - 3-step account application (`signup` → `signuptwo` → `signupthree`)
 - Card number + PIN sign-in with server-side session validation
 - Deposit, cash withdrawal, fast cash and instant FRL-to-FRL transfers
+- 2-step e-mail OTP verification for deposits and withdrawals (Gmail SMTP)
 - Full statement with search, type filters, date range, sorting, pagination and CSV export
 - Printable transaction receipts with reference numbers
 - 4-digit PIN change that immediately invalidates older sessions
@@ -125,12 +126,18 @@ JWT_SECRET=replace-with-a-long-random-string
 PORT=5000
 PG_POOL_MAX=10
 CORS_ORIGIN=
+SMTP_USER=your-address@gmail.com
+SMTP_APP_PASSWORD=your-16-character-app-password
 ```
 
 - `DATABASE_URL` — **required**. `channel_binding` is stripped automatically because
   `node-postgres` does not understand it; SSL remains enabled.
 - `JWT_SECRET` — **required**. Set it to a long random value. Changing it signs out
   every existing session.
+- `SMTP_USER` / `SMTP_APP_PASSWORD` — Gmail address and Google App Password used
+  to send Deposit/Withdraw OTP codes. If they are missing or delivery fails, the
+  code is printed to the server console as `[DEV EMAIL] OTP for ...` and returned
+  as `devOtp` so local testing is never blocked.
 - `PG_POOL_MAX` — optional connection-pool size (default `10`).
 - `CORS_ORIGIN` — optional comma-separated allow-list. Leave empty when the app is
   served by the same Express server.
@@ -154,6 +161,7 @@ The web app adds these tables automatically on startup (all `create table if not
 | Table | Purpose |
 | --- | --- |
 | `transfers` | Transfer audit trail and unique transaction IDs |
+| `otp_verifications` | Hashed 5-minute OTP codes for Deposit/Withdraw |
 | `transaction_meta` | Notes, categories and references for legacy ledger entries |
 | `beneficiaries` | Saved payees per card |
 | `scheduled_transfers` | Future-dated transfers and execution state |
@@ -167,6 +175,13 @@ The web app adds these tables automatically on startup (all `create table if not
 
 Indexes are created for ledger lookups, transfers, notifications, scheduled work
 and support tickets.
+
+Deposit and withdrawal payment details are stored on the legacy `bank` ledger in
+`payment_method`, `mobile_number` and `transaction_id`. The web server adds these
+columns idempotently on startup, and a unique database constraint prevents two
+transactions from reusing the same Transaction ID. Existing rows are untouched
+and keep `NULL` payment details. This records payment information only — it does
+not contact a bKash, Nagad or Rocket gateway.
 
 ---
 
@@ -188,8 +203,9 @@ All routes are prefixed with `/api`. Protected routes require
 | Method | Route | Description |
 | --- | --- | --- |
 | `GET` | `/balance` | Available balance |
-| `POST` | `/deposit` | Deposit money |
-| `POST` | `/withdraw` | Cash withdrawal (max TK 20,000) |
+| `POST` | `/deposit` | Deposit money with payment method, mobile number, e-mail OTP and wallet PIN |
+| `POST` | `/withdraw` | Withdraw cash (max TK 20,000) with payment method, mobile number and e-mail OTP |
+| `POST` | `/banking/send-otp` | Send a 5-minute Deposit/Withdraw verification code |
 | `POST` | `/fastcash` | Preset withdrawal |
 | `POST` | `/transfer` | Instant transfer, optional beneficiary save |
 | `POST` | `/pin` | Change PIN and rotate the session |
@@ -264,6 +280,9 @@ web/
 ## How money movement stays safe
 
 - Every debit and transfer runs inside a PostgreSQL transaction.
+- Deposits and withdrawals require a 5-minute e-mail OTP; only its SHA-256 hash is
+  stored, and it is verified and consumed inside the same transaction as the money
+  movement so a failed transaction never burns the code.
 - Transfer rows are locked in a stable order, preventing deadlocks and
   double-spend races between two accounts.
 - Balance and daily/monthly card limits are checked **inside** the same transaction.

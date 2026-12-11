@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { pool } from './db.js';
 import {
   HttpError,
@@ -11,6 +12,7 @@ import {
   monthKey,
   monthLabel,
   maskCard,
+  DEFAULT_OTP_EMAIL,
 } from './helpers.js';
 import { notify, formatMoney } from './notify.js';
 
@@ -31,13 +33,15 @@ export async function getBalance(pin, runner = pool) {
 
 export async function getAccount(cardNum, runner = pool) {
   const { rows } = await runner.query(
-    `select l.from_no, l.card_num, s.name, s.email,
+    `select l.from_no, l.card_num, s.name,
+            coalesce(nullif(o.email, ''), s.email) as email,
             st.account_type, st.facility,
             t.phone_no
        from login l
        left join signup s on s.from_no = l.from_no
        left join signupthree st on st.from_no = l.from_no
        left join signuptwo t on t.from_no = l.from_no
+       left join profile_overrides o on o.card_num = l.card_num
       where l.card_num = $1
       limit 1`,
     [cardNum]
@@ -233,18 +237,140 @@ async function assertWithinLimits(cardNum, pin, amount, runner) {
 /* Ledger writes                                                       */
 /* ------------------------------------------------------------------ */
 
+export function isDuplicateTransactionIdError(error) {
+  return (
+    error?.code === '23505' &&
+    (error.constraint === 'bank_transaction_id_key' || /transaction_id/i.test(error.message || ''))
+  );
+}
+
+export async function transactionIdExists(transactionId, runner = pool) {
+  if (!clean(transactionId)) return false;
+  const { rowCount } = await runner.query('select 1 from bank where transaction_id = $1', [
+    clean(transactionId),
+  ]);
+  return rowCount > 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* OTP verification                                                    */
+/* ------------------------------------------------------------------ */
+
+export const otpHash = (otp) => createHash('sha256').update(String(otp)).digest('hex');
+
+/**
+ * Resolve the e-mail address that should receive OTP codes for an account.
+ * Web-edited contact details win over the legacy signup row. Legacy test
+ * accounts with no stored e-mail fall back to the configured Gmail sender,
+ * then to the built-in demo address.
+ */
+export async function resolveOtpEmail(cardNum, runner = pool) {
+  const { rows } = await runner.query(
+    `select coalesce(nullif(o.email, ''), nullif(s.email, '')) as email
+       from login l
+       left join signup s on s.from_no = l.from_no
+       left join profile_overrides o on o.card_num = l.card_num
+      where l.card_num = $1
+      limit 1`,
+    [cardNum]
+  );
+  return clean(rows[0]?.email) || clean(process.env.SMTP_USER) || DEFAULT_OTP_EMAIL;
+}
+
+/**
+ * Verify an OTP inside an existing database transaction and mark it used.
+ * Called from deposit() and performDebit() while the money movement
+ * transaction is open, so a failed debit never burns the code.
+ */
+export async function verifyOtp(client, { cardNum, purpose, otp }) {
+  const code = clean(otp);
+  if (!/^\d{6}$/.test(code)) {
+    throw new HttpError(400, 'Enter the 6-digit verification code from your e-mail');
+  }
+
+  // Only accept a code that was issued to the account holder's registered
+  // e-mail address. Resolving it with the transaction client keeps the check
+  // consistent with any profile update that happens in the same transaction.
+  const email = await resolveOtpEmail(cardNum, client);
+  const { rows } = await client.query(
+    `select id, otp_hash
+       from otp_verifications
+      where card_number = $1
+        and email = $2
+        and purpose = $3
+        and verified = false
+        and expires_at > now()
+      order by created_at desc
+      limit 1
+        for update`,
+    [cardNum, email, purpose]
+  );
+
+  if (!rows.length) {
+    throw new HttpError(
+      400,
+      'Your verification code has expired or was already used. Please request a new code.'
+    );
+  }
+
+  const expected = Buffer.from(hashOtpSafe(rows[0].otp_hash));
+  const provided = Buffer.from(hashOtpSafe(otpHash(code)));
+  const matches = expected.length === provided.length && timingSafeEqual(expected, provided);
+  if (!matches) {
+    throw new HttpError(400, 'The verification code is incorrect. Please check and try again.');
+  }
+
+  await client.query('update otp_verifications set verified = true where id = $1', [rows[0].id]);
+  return true;
+}
+
+function hashOtpSafe(value) {
+  const hex = String(value || '');
+  return /^[0-9a-f]{64}$/i.test(hex) ? hex : '';
+}
+
 export async function recordEntry(
-  { pin, type, amount, note = null, category = null, reference = null },
+  {
+    pin,
+    type,
+    amount,
+    note = null,
+    category = null,
+    reference = null,
+    paymentMethod = null,
+    mobileNumber = null,
+    transactionId = null,
+  },
   runner = pool
 ) {
   const date = nextStamp();
   const amountText = String(amount);
   const ref = reference || newReference(type === 'Deposit' ? 'DEP' : 'WDR');
 
-  await runner.query(
-    'insert into bank (pin, date, type, amount) values ($1, $2, $3, $4)',
-    [pin, date, type, amountText]
-  );
+  try {
+    await runner.query(
+      `insert into bank
+        (pin, date, type, amount, payment_method, mobile_number, transaction_id)
+       values ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        pin,
+        date,
+        type,
+        amountText,
+        clean(paymentMethod).slice(0, 20) || null,
+        clean(mobileNumber).slice(0, 20) || null,
+        clean(transactionId).slice(0, 60) || null,
+      ]
+    );
+  } catch (error) {
+    if (isDuplicateTransactionIdError(error)) {
+      throw new HttpError(
+        409,
+        'This Transaction ID has already been used. Please enter a different Transaction ID.'
+      );
+    }
+    throw error;
+  }
   await runner.query(
     `insert into transaction_meta (pin, entry_date, type, amount, note, category, reference)
      values ($1, $2, $3, $4, $5, $6, $7)
@@ -261,6 +387,12 @@ export async function performDebit({
   note = null,
   category = null,
   rawType = 'withdrawl',
+  paymentMethod = null,
+  mobileNumber = null,
+  transactionId = null,
+  otp = null,
+  otpPurpose = 'WITHDRAW',
+  requireOtp = false,
 }) {
   const client = await pool.connect();
   try {
@@ -272,13 +404,27 @@ export async function performDebit({
     if (!rows.length) throw new HttpError(401, 'Your account could not be found. Please sign in again.');
     const { pin } = rows[0];
 
+    if (requireOtp && !otp) {
+      throw new HttpError(400, 'A verification code is required to complete this withdrawal');
+    }
+    if (otp) await verifyOtp(client, { cardNum, purpose: otpPurpose, otp });
+
     await assertWithinLimits(cardNum, pin, amount, client);
 
     const balance = await getBalance(pin, client);
     if (balance < amount) throw new HttpError(400, 'Insufficient balance');
 
     const entry = await recordEntry(
-      { pin, type: rawType, amount, note, category: category || 'Cash withdrawal' },
+      {
+        pin,
+        type: rawType,
+        amount,
+        note,
+        category: category || 'Cash withdrawal',
+        paymentMethod,
+        mobileNumber,
+        transactionId,
+      },
       client
     );
 
@@ -417,18 +563,55 @@ export async function executeTransfer({
   }
 }
 
-export async function deposit({ cardNum, pin, amount, note, category }) {
-  const entry = await recordEntry(
-    { pin, type: 'Deposit', amount, note, category: category || 'Deposit' },
-    pool
-  );
-  const balance = await getBalance(pin);
-  await notify(cardNum, {
-    title: 'Deposit received',
-    body: `${formatMoney(amount)} was credited to your account. New balance: ${formatMoney(balance)}.`,
-    kind: 'success',
-  });
-  return { balance, ...entry };
+export async function deposit({
+  cardNum,
+  pin,
+  amount,
+  note,
+  category,
+  paymentMethod = null,
+  mobileNumber = null,
+  transactionId = null,
+  otp = null,
+}) {
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    if (!otp) {
+      throw new HttpError(400, 'A verification code is required to complete this deposit');
+    }
+    await verifyOtp(client, { cardNum, purpose: 'DEPOSIT', otp });
+    const entry = await recordEntry(
+      {
+        pin,
+        type: 'Deposit',
+        amount,
+        note,
+        category: category || 'Deposit',
+        paymentMethod,
+        mobileNumber,
+        transactionId,
+      },
+      client
+    );
+    const balance = await getBalance(pin, client);
+    await notify(
+      cardNum,
+      {
+        title: 'Deposit received',
+        body: `${formatMoney(amount)} was credited to your account. New balance: ${formatMoney(balance)}.`,
+        kind: 'success',
+      },
+      client
+    );
+    await client.query('commit');
+    return { balance, ...entry };
+  } catch (error) {
+    await client.query('rollback').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function payBill({ cardNum, amount, category, biller, consumerNo }) {
@@ -494,6 +677,8 @@ export async function payBill({ cardNum, amount, category, biller, consumerNo })
 export async function fetchLedger(pin, runner = pool) {
   const { rows } = await runner.query(
     `select b.date, b.type, b.amount,
+            b.payment_method, b.mobile_number,
+            b.transaction_id as customer_transaction_id,
             t.transaction_id, t.sender_card, t.receiver_card,
             m.note, m.category, m.reference
        from bank b
@@ -514,6 +699,7 @@ export function mapTransaction(row) {
   const transfer = Boolean(row.transaction_id);
   const rawType = row.type;
   const amount = Number.parseInt(row.amount, 10) || 0;
+  const customerTransactionId = row.customer_transaction_id || null;
 
   let type = rawType === 'withdrawl' ? 'Withdrawal' : rawType;
   let direction = rawType === 'Deposit' ? 'credit' : 'debit';
@@ -542,7 +728,10 @@ export function mapTransaction(row) {
     amount,
     signedAmount: direction === 'credit' ? amount : -amount,
     reference,
-    transactionId: transfer ? row.transaction_id : null,
+    transactionId: transfer ? row.transaction_id : customerTransactionId,
+    customerTransactionId,
+    paymentMethod: row.payment_method || null,
+    mobileNumber: row.mobile_number || null,
     counterparty,
     note: row.note || null,
     category:

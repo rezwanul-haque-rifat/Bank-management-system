@@ -4,6 +4,11 @@ import {
   clean,
   parseAmount,
   isCardNumber,
+  normaliseMobile,
+  isValidMobile,
+  isValidEmail,
+  maskEmail,
+  PAYMENT_METHODS,
   firstTooLong,
   nextStamp,
   newTransactionId,
@@ -34,6 +39,36 @@ test('isCardNumber requires exactly 16 digits', () => {
   assert.equal(isCardNumber('1409 9629 9738 9380'), false);
   assert.equal(isCardNumber('140996299738938'), false);
   assert.equal(isCardNumber('14099629973893801'), false);
+});
+
+test('mobile numbers accept the three supported Bangladeshi formats', () => {
+  assert.equal(normaliseMobile('01712345678'), '01712345678');
+  assert.equal(normaliseMobile('8801712345678'), '01712345678');
+  assert.equal(normaliseMobile('+8801712345678'), '01712345678');
+  assert.equal(normaliseMobile('+880 1712-345 678'), '01712345678');
+  assert.equal(isValidMobile(normaliseMobile('+8801712345678')), true);
+  assert.equal(isValidMobile(normaliseMobile('8801712345678')), true);
+  assert.equal(isValidMobile('01712345678'), true);
+});
+
+test('mobile numbers reject invalid values', () => {
+  assert.equal(isValidMobile('0171234567'), false);
+  assert.equal(isValidMobile('017123456789'), false);
+  assert.equal(isValidMobile('01212345678'), false);
+  assert.equal(isValidMobile('0171234567a'), false);
+  assert.equal(isValidMobile(''), false);
+});
+
+test('payment methods match the supported wallets', () => {
+  assert.deepEqual(PAYMENT_METHODS, ['bKash', 'Nagad', 'Rocket']);
+});
+
+test('email helpers validate and mask addresses for OTP delivery', () => {
+  assert.equal(isValidEmail('rezwanulh02@gmail.com'), true);
+  assert.equal(isValidEmail('not-an-email'), false);
+  assert.equal(isValidEmail(''), false);
+  assert.equal(maskEmail('rezwanulh02@gmail.com'), 'r•••••••••2@gmail.com');
+  assert.equal(maskEmail('ab@example.com'), 'a•••@example.com');
 });
 
 test('firstTooLong reports the first oversized field', () => {

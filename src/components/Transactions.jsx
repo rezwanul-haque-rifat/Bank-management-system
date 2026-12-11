@@ -200,9 +200,20 @@ function printReceipt(transaction, account) {
     ['Category', transaction.category || '—'],
     ['Reference', transaction.reference || '—'],
     ['Counterparty', transaction.counterparty ? maskCard(transaction.counterparty) : '—'],
-    ['Note', transaction.note || '—'],
-    ['Account', maskCard(account?.cardNum)],
   ];
+  if (transaction.paymentMethod) {
+    rows.push(['Payment method', transaction.paymentMethod]);
+  }
+  if (transaction.mobileNumber) {
+    rows.push(['Mobile number', transaction.mobileNumber]);
+  }
+  if (transaction.transactionId) {
+    rows.push(['Transaction ID', transaction.transactionId]);
+  }
+  rows.push(
+    ['Note', transaction.note || '—'],
+    ['Account', maskCard(account?.cardNum)]
+  );
   win.document.write(`<!doctype html><html><head><title>FRL Bank receipt</title>
   <style>
     body{font-family:Segoe UI,Arial,sans-serif;color:#0f172a;margin:0;padding:32px;background:#f8fafc}
@@ -276,6 +287,24 @@ export function TransactionDetailModal({ transaction, open, onClose, account }) 
           <dt>Reference</dt>
           <dd className="mono">{transaction.reference || '—'}</dd>
         </div>
+        {transaction.paymentMethod && (
+          <div>
+            <dt>Payment method</dt>
+            <dd>{transaction.paymentMethod}</dd>
+          </div>
+        )}
+        {transaction.mobileNumber && (
+          <div>
+            <dt>Mobile number</dt>
+            <dd className="mono">{transaction.mobileNumber}</dd>
+          </div>
+        )}
+        {transaction.transactionId && (
+          <div>
+            <dt>Transaction ID</dt>
+            <dd className="mono">{transaction.transactionId}</dd>
+          </div>
+        )}
         {transaction.counterparty && (
           <div>
             <dt>Counterparty</dt>

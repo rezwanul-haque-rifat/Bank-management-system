@@ -26,7 +26,17 @@ function applyFilters(transactions, query) {
   const search = clean(query.search).toLowerCase();
   if (search) {
     list = list.filter((item) =>
-      [item.type, item.rawType, item.note, item.category, item.reference, item.counterparty]
+      [
+        item.type,
+        item.rawType,
+        item.note,
+        item.category,
+        item.reference,
+        item.counterparty,
+        item.paymentMethod,
+        item.mobileNumber,
+        item.customerTransactionId,
+      ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -127,7 +137,19 @@ router.get('/transactions/export', requireAuth, wrap(async (req, res) => {
 
   const escape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   const rows = [
-    ['Date', 'Type', 'Category', 'Direction', 'Amount (TK)', 'Reference', 'Counterparty', 'Note'],
+    [
+      'Date',
+      'Type',
+      'Category',
+      'Direction',
+      'Amount (TK)',
+      'Reference',
+      'Payment method',
+      'Mobile number',
+      'Transaction ID',
+      'Counterparty',
+      'Note',
+    ],
     ...filtered.map((item) => [
       item.date,
       item.type,
@@ -135,6 +157,9 @@ router.get('/transactions/export', requireAuth, wrap(async (req, res) => {
       item.direction === 'credit' ? 'Credit' : 'Debit',
       item.amount,
       item.reference || '',
+      item.paymentMethod || '',
+      item.mobileNumber || '',
+      item.customerTransactionId || '',
       item.counterparty || '',
       item.note || '',
     ]),

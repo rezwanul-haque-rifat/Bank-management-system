@@ -88,13 +88,66 @@ export async function api(path, options = {}) {
 
     if (!response.ok) {
       if (response.status === 401) expireSession();
-      throw new ApiError(data.error || `Request failed (${response.status})`, response.status);
+      const message =
+        (typeof data.error === 'string' && data.error.trim()) ||
+        (typeof data.message === 'string' && data.message.trim()) ||
+        (response.status === 429
+          ? 'Too many requests. Please wait a moment and try again.'
+          : `Request failed (${response.status})`);
+      throw new ApiError(message, response.status);
     }
 
     return data;
   }
 
   throw lastError;
+}
+
+/**
+ * Request a Deposit/Withdraw verification code.
+ *
+ * The API expects `{ purpose, amount, paymentMethod?, mobileNumber? }`.
+ * Normalising here (and accepting the snake_case aliases used by older
+ * callers) keeps the request body stable for both purposes.
+ */
+export function sendBankingOtp(payload = {}) {
+  const body = {
+    purpose: String(payload.purpose || '').toUpperCase(),
+    amount: String(payload.amount ?? ''),
+  };
+
+  const paymentMethod = payload.paymentMethod ?? payload.payment_method;
+  if (paymentMethod) body.paymentMethod = paymentMethod;
+
+  const mobileNumber = payload.mobileNumber ?? payload.mobile_number;
+  if (mobileNumber) body.mobileNumber = mobileNumber;
+
+  const transactionId = payload.transactionId ?? payload.transaction_id;
+  if (transactionId) body.transactionId = transactionId;
+
+  return api('/banking/send-otp', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * Complete a withdrawal. `payload` carries amount, payment method, mobile
+ * number, note and the 6-digit `otp` returned by the verification e-mail.
+ */
+export function withdraw(payload) {
+  return api('/banking/withdraw', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Complete a deposit using the same payload shape as `withdraw`. */
+export function deposit(payload) {
+  return api('/banking/deposit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function downloadFile(path, filename) {
