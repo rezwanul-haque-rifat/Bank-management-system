@@ -446,4 +446,4 @@ Serverless functions cannot keep `setInterval` alive, so the worker runs via a C
 
 ## License
 
-Private banking demonstration project. Add your preferred license before public distribution.
+Private banking demonstration project. Add your preferred license before public distribution
