@@ -1,6 +1,22 @@
 import { randomUUID } from 'node:crypto';
 
 /* ------------------------------------------------------------------ */
+/* Environment                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * True on Vercel and wherever NODE_ENV=production. Used to disable the local
+ * OTP/console fallbacks so a misconfigured deployment can never leak a code or
+ * mail it to the bank's own inbox.
+ */
+export function isProduction() {
+  return (
+    Boolean(process.env.VERCEL) ||
+    String(process.env.NODE_ENV || '').toLowerCase() === 'production'
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Validation & formatting helpers                                     */
 /* ------------------------------------------------------------------ */
 

@@ -13,6 +13,7 @@ import {
   monthLabel,
   maskCard,
   DEFAULT_OTP_EMAIL,
+  isProduction,
 } from './helpers.js';
 import { notify, formatMoney } from './notify.js';
 
@@ -274,7 +275,14 @@ export async function resolveOtpEmail(cardNum, runner = pool) {
       limit 1`,
     [cardNum]
   );
-  return clean(rows[0]?.email) || clean(process.env.SMTP_USER) || DEFAULT_OTP_EMAIL;
+  const stored = clean(rows[0]?.email);
+  if (stored) return stored;
+
+  // Never route an account's OTP to the bank's own inbox in production: an
+  // account without a registered e-mail must add one from the profile first.
+  if (isProduction()) return '';
+
+  return clean(process.env.SMTP_USER) || DEFAULT_OTP_EMAIL;
 }
 
 /**
@@ -543,7 +551,11 @@ export async function executeTransfer({
       client
     );
 
-    await client.query('commit');
+    // Only end the transaction when this function opened it. The scheduler
+    // passes its own client so the transfer, the scheduled-row update and the
+    // batch commit all share one transaction; committing here would silently
+    // end that transaction in the middle of the batch.
+    if (ownsTransaction) await client.query('commit');
 
     return {
       transactionId,

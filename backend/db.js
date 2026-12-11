@@ -26,7 +26,9 @@ if (!rawConnectionString) {
 export const pool = new Pool({
   connectionString: normaliseConnectionString(rawConnectionString),
   ssl: { rejectUnauthorized: false },
-  max: Number(process.env.PG_POOL_MAX) || 10,
+  // Serverless hosts create one pool per instance, and every concurrent
+  // instance consumes database connections. Keep the default small there.
+  max: Number(process.env.PG_POOL_MAX) || (process.env.VERCEL ? 3 : 10),
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 12000,
 });

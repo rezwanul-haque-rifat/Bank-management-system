@@ -28,7 +28,6 @@ import {
   BILL_CATEGORIES,
   PAYMENT_METHODS,
   OTP_PURPOSES,
-  DEFAULT_OTP_EMAIL,
 } from '../helpers.js';
 
 const router = Router();
@@ -127,8 +126,8 @@ router.post('/banking/send-otp', requireAuth, wrap(async (req, res) => {
   // OTP codes are always sent to the e-mail address on the account. The
   // client cannot redirect a deposit/withdrawal code to an arbitrary inbox.
   // `resolveOtpEmail` prefers a web-edited profile address, then the legacy
-  // signup address, then the configured Gmail sender.
-  const email = (await resolveOtpEmail(req.user.cardNum)) || DEFAULT_OTP_EMAIL;
+  // signup address. In development it can fall back to the configured sender.
+  const email = await resolveOtpEmail(req.user.cardNum);
   if (!email) {
     return res.status(400).json({
       error:

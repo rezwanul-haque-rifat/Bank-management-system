@@ -1,11 +1,8 @@
 import './env.js';
 import nodemailer from 'nodemailer';
+import { isProduction } from './helpers.js';
 
 const DEFAULT_SENDER_NAME = 'FRL Bank';
-
-function isProduction() {
-  return String(process.env.NODE_ENV || '').toLowerCase() === 'production';
-}
 
 /**
  * Local-development safety net. When SMTP is not configured or Gmail rejects
@@ -13,8 +10,15 @@ function isProduction() {
  * JSON response so the Deposit/Withdraw flow can still be tested.
  */
 function devEmailFallback(toEmail, otp, reason) {
+  if (isProduction()) {
+    // Never print the code in production logs — function logs are readable by
+    // the deployment team and would expose a live verification code.
+    console.error(`OTP e-mail could not be delivered to ${toEmail}${reason ? ` (${reason})` : ''}.`);
+    return { sent: false };
+  }
+
   console.log(`[DEV EMAIL] OTP for ${toEmail}: ${otp}${reason ? ` (${reason})` : ''}`);
-  return isProduction() ? { sent: false } : { sent: false, devOtp: otp };
+  return { sent: false, devOtp: otp };
 }
 
 function appPassword() {

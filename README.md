@@ -155,9 +155,12 @@ SMTP_APP_PASSWORD=your-16-character-app-password
 - `JWT_SECRET` — **required**. Set it to a long random value. Changing it signs out
   every existing session.
 - `SMTP_USER` / `SMTP_APP_PASSWORD` — Gmail address and Google App Password used
-  to send Deposit/Withdraw OTP codes. If they are missing or delivery fails, the
-  code is printed to the server console as `[DEV EMAIL] OTP for ...` and returned
-  as `devOtp` so local testing is never blocked.
+  to send Deposit/Withdraw OTP codes. Locally, if they are missing or delivery
+  fails, the code is printed to the console as `[DEV EMAIL] OTP for ...` and
+  returned as `devOtp` so testing is never blocked. On Vercel
+  (`VERCEL` / `NODE_ENV=production`) both fallbacks are disabled: the API returns
+  `502` instead and the code is never logged or echoed, so an account must have a
+  registered e-mail address before it can move money.
 - `PG_POOL_MAX` — optional connection-pool size (default `10`). Use `3` (or the
   Neon pooler limit) when deploying the API to a serverless host.
 - `CORS_ORIGIN` — optional comma-separated allow-list. Leave empty when the app is
