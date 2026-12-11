@@ -13,7 +13,7 @@
     "test": "node --test tests/helpers.test.js tests/utils.test.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "dependencies": {
     "cors": "^2.8.5",

@@ -126,6 +126,7 @@ JWT_SECRET=replace-with-a-long-random-string
 PORT=5000
 PG_POOL_MAX=10
 CORS_ORIGIN=
+CRON_SECRET=replace-with-a-long-random-string
 SMTP_USER=your-address@gmail.com
 SMTP_APP_PASSWORD=your-16-character-app-password
 ```
@@ -138,9 +139,12 @@ SMTP_APP_PASSWORD=your-16-character-app-password
   to send Deposit/Withdraw OTP codes. If they are missing or delivery fails, the
   code is printed to the server console as `[DEV EMAIL] OTP for ...` and returned
   as `devOtp` so local testing is never blocked.
-- `PG_POOL_MAX` — optional connection-pool size (default `10`).
+- `PG_POOL_MAX` — optional connection-pool size (default `10`). Use `3` (or the
+  Neon pooler limit) when deploying the API to a serverless host.
 - `CORS_ORIGIN` — optional comma-separated allow-list. Leave empty when the app is
-  served by the same Express server.
+  served by the same Express server; on Vercel set it to the client URL.
+- `CRON_SECRET` — protects `GET /api/cron/scheduled-transfers`. Required on
+  Vercel; the Cron job sends it as `Authorization: Bearer <CRON_SECRET>`.
 
 To point the frontend at a different API host:
 
@@ -247,21 +251,28 @@ All routes are prefixed with `/api`. Protected routes require
 
 ```
 web/
-├─ server/
-│  ├─ index.js              # Express app, security, static hosting, errors
+├─ server/                  # API (deployed as its own Vercel project)
+│  ├─ app.js                # Express app, security, static hosting, errors
+│  ├─ index.js              # Server entry: listen + background worker
+│  ├─ init.js               # Lazy, cached DB/schema bootstrap
 │  ├─ db.js                 # PostgreSQL pool from DATABASE_URL
+│  ├─ env.js                # Loads web/.env
 │  ├─ auth.js               # JWT signing + session validation
 │  ├─ helpers.js            # Validation, amounts, IDs, dates
 │  ├─ ledger.js             # Balance, debits, transfers, limits, reads
+│  ├─ mailer.js             # Gmail SMTP OTP delivery + dev fallback
 │  ├─ notify.js             # Notification helper
 │  ├─ schema.js             # Additive migrations
 │  ├─ scheduler.js          # Scheduled-transfer worker
+│  ├─ package.json          # Dependencies for the API project
+│  ├─ vercel.json           # Cron config for the API project
 │  └─ routes/
 │     ├─ auth.routes.js
 │     ├─ account.routes.js
 │     ├─ banking.routes.js
 │     ├─ transactions.routes.js
-│     └─ features.routes.js
+│     ├─ features.routes.js
+│     └─ cron.routes.js
 ├─ src/
 │  ├─ pages/                # Login, Signup, Dashboard, Transactions, ...
 │  ├─ components/           # AppShell, UI primitives, toasts, charts
@@ -271,9 +282,125 @@ web/
 │  └─ styles.css            # Design system + responsive rules
 ├─ public/icon/             # Brand assets
 ├─ tests/                   # Node unit tests
+├─ vercel.json              # Client (Vite/SPA) config
 ├─ dist/                    # Production build output
 └─ index.html
 ```
+
+---
+
+## Deploying to Vercel
+
+The repository is ready to be deployed as **two independent Vercel projects**
+that share one PostgreSQL database:
+
+| Project | Root Directory | Framework | Purpose |
+| --- | --- | --- | --- |
+| Client | `.` (repository root) | Vite | Static React app + SPA routing |
+| API | `server` | Express (auto-detected) | Express app as one Vercel Function |
+
+The two configs live in different folders, so the projects never interfere:
+
+- `vercel.json` (root) → client build + SPA fallback to `index.html`
+- `server/vercel.json` → scheduled-transfer Cron job
+
+### 1. Prepare the database (Neon)
+
+1. Create a free Neon project and copy the **pooled** connection string
+   (the one with `-pooler` in the host).
+2. Nothing else to run: `schema.js` creates every web table, index and column on
+   the first API request of each instance.
+
+### 2. Deploy the API first (you need its URL for the client)
+
+1. Push this repository to GitHub (already done).
+2. Go to <https://vercel.com/new> → import the repository.
+3. Set **Root Directory** to `server`.
+4. Leave **Framework Preset** on *Auto* — Vercel detects Express. If asked,
+   choose **Express**. Build command and output directory stay empty.
+5. Add these **Environment Variables** (Production + Preview):
+
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | Neon pooled connection string |
+   | `JWT_SECRET` | long random string (`openssl rand -hex 32`) |
+   | `PG_POOL_MAX` | `3` (each serverless instance opens its own pool) |
+   | `SMTP_USER` | Gmail address for OTP mail |
+   | `SMTP_APP_PASSWORD` | Google App Password (16 characters) |
+   | `CRON_SECRET` | long random string |
+   | `CORS_ORIGIN` | `https://<your-client>.vercel.app` (add after step 3) |
+
+6. Deploy, then verify:
+
+   ```bash
+   curl https://<your-api>.vercel.app/api/health
+   # {"ok":true,"uptime":...,"time":"..."}
+   ```
+
+The API is served from the project root (no `/api` prefix on the host), and
+every route already lives under `/api`, e.g.
+`https://<your-api>.vercel.app/api/auth/login`.
+
+### 3. Deploy the client
+
+1. <https://vercel.com/new> → import the **same** repository again.
+2. **Root Directory**: leave as `.` (the repository root).
+3. **Framework Preset**: Vite (auto-detected). Build `npm run build`,
+   output `dist` — both come from `vercel.json`.
+4. Add one environment variable:
+
+   | Variable | Value |
+   | --- | --- |
+   | `VITE_API_URL` | `https://<your-api>.vercel.app/api` |
+
+   Vite inlines this at build time, so set it **before** the first build. After
+   changing it you must redeploy.
+5. Deploy, then go back to the **API** project and set `CORS_ORIGIN` to the
+   client URL (`https://<your-client>.vercel.app`) and redeploy.
+
+### 4. Scheduled transfers on Vercel
+
+Serverless functions cannot keep `setInterval` alive, so the worker runs
+through a Cron job instead:
+
+- `server/vercel.json` registers `GET /api/cron/scheduled-transfers` once a day
+  (`0 0 * * *`), which is the maximum frequency allowed on the Hobby plan.
+- On the Pro plan change it to `*/5 * * * *` for a five-minute cadence.
+- On Hobby you can also use a free external cron service (for example
+  cron-job.org) to call
+  `https://<your-api>.vercel.app/api/cron/scheduled-transfers` every 5 minutes
+  with the header `Authorization: Bearer <CRON_SECRET>`.
+
+The endpoint returns `401` without the secret and `503` when `CRON_SECRET` is
+missing on Vercel. Locally, `npm run dev:server` still runs the in-process
+worker every 30 seconds and the endpoint works without a secret.
+
+### 5. Deploying from the CLI (optional)
+
+```bash
+# API (from the server folder, linked to the API project)
+cd server
+npx vercel --prod
+
+# Client (from the repository root, linked to the client project)
+cd ..
+npx vercel --prod
+```
+
+`npx vercel` links each folder to a different project on first run, so the two
+deployments stay separate.
+
+### 6. Vercel caveats worth knowing
+
+- **`dist/` static hosting inside Express is ignored on Vercel.** The API
+  project only serves `/api/*`; the client project serves the UI and rewrites
+  unknown paths to `index.html`.
+- **Cold starts re-run the schema bootstrap.** It is idempotent and cached per
+  instance, so this only adds a little latency on the first request.
+- **Rate limiting is per instance** (in-memory). It still blocks abusive
+  bursts, but the limit is not global.
+- **`.env` is never uploaded.** All secrets come from the Vercel dashboard.
+- **Node version** is pinned to 22.x in both `package.json` files.
 
 ---
 

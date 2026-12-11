@@ -1,0 +1,26 @@
+{
+  "name": "frl-bank-api",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "FRL Bank Express API, deployed to Vercel as a single Function.",
+  "scripts": {
+    "dev": "node --watch index.js",
+    "start": "node index.js",
+    "build": "node --check index.js",
+    "check": "node --check index.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^10.6.6",
+    "pg": "^8.13.1"
+  }
+}
