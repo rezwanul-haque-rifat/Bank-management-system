@@ -1,4 +1,4 @@
-# FRL Bank — Digital Banking Web App
+# FRL Bank - Digital Banking Web App
 
 A full-stack online banking experience built with **React + Vite**, **Express**, and **PostgreSQL (Neon)**. It brings the original desktop/ATM business logic into a responsive web app with modern features: OTP-verified cash operations, instant transfers, scheduled payments, card controls, notifications, and analytics.
 
