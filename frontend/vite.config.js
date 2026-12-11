@@ -10,6 +10,15 @@ const apiProxy = {
   },
 };
 
+// Fail loudly in the build log when the deployed frontend is pointed at the
+// Vercel dashboard instead of the API deployment.
+const configuredApi = process.env.VITE_API_URL;
+if (configuredApi && /^https?:\/\/(www\.)?vercel\.com\//i.test(configuredApi)) {
+  console.warn(
+    '\n[FRL Bank] VITE_API_URL looks like a Vercel dashboard link. Use the API deployment URL ending in /api, for example https://your-api.vercel.app/api.\n'
+  );
+}
+
 export default defineConfig({
   plugins: [react()],
   server: {

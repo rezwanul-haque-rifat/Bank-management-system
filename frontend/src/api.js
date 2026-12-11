@@ -24,10 +24,48 @@ export function clearToken() {
 // Default to the same origin (`/api`), which works with:
 // - `npm run dev`  (Vite proxies /api to Express)
 // - `npm start`    (Express serves the built app and the API)
-const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+//
+// For the split Vercel deployment set VITE_API_URL to the API deployment URL,
+// e.g. https://your-api.vercel.app/api (must end with /api).
+function resolveApiBase(rawValue) {
+  const value = String(rawValue || '').trim().replace(/\/+$/, '');
+  if (!value) return { base: '/api' };
+
+  if (!/^https?:\/\//i.test(value)) {
+    return { base: /\/api$/i.test(value) ? value : `${value}/api` };
+  }
+
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return {
+      base: value,
+      warning: `VITE_API_URL is not a valid URL ("${value}"). Set it to the API deployment URL ending in /api.`,
+    };
+  }
+
+  // A common mistake is copying the project page from the Vercel dashboard
+  // (https://vercel.com/team/project) instead of the deployment domain.
+  if (/(^|\.)vercel\.com$/i.test(url.hostname)) {
+    return {
+      base: value,
+      warning:
+        'VITE_API_URL points to your Vercel dashboard, not the API deployment. Set it to the API address ending in /api (for example https://your-api-project.vercel.app/api), then redeploy the frontend.',
+    };
+  }
+
+  return { base: /\/api$/i.test(url.pathname) ? value : `${value}/api` };
+}
+
+const resolvedBase = resolveApiBase(import.meta.env.VITE_API_URL);
+const API_BASE = resolvedBase.base;
+
+if (resolvedBase.warning) console.error(`[FRL Bank] ${resolvedBase.warning}`);
 
 const OFFLINE_MESSAGE =
-  'Cannot reach the server. Start the API with "npm run dev" (or "npm run dev:server") in the project root.';
+  resolvedBase.warning ||
+  `Cannot reach the API at ${API_BASE}. Start the backend with "npm run dev" (or "npm run dev:server") in the project root.`;
 
 // When the built app is opened with a plain static server (VS Code Live
 // Server, `python -m http.server`, etc.) there is no /api route, so requests
@@ -78,8 +116,8 @@ export async function api(path, options = {}) {
     if (!isJson && !response.ok) {
       lastError = new ApiError(
         response.status === 404
-          ? 'The API server was not reached. Run "npm run dev" (or "npm start" after a build).'
-          : `Request failed (${response.status}). ${OFFLINE_MESSAGE}`
+          ? `The API was not found at ${base} (HTTP 404). Locally, start the backend with "npm run dev"; on Vercel, make sure VITE_API_URL ends with /api.`
+          : `Request failed (${response.status}) at ${base}. ${OFFLINE_MESSAGE}`
       );
       continue;
     }

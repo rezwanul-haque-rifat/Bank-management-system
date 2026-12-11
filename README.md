@@ -398,8 +398,11 @@ every route already lives under `/api`, e.g.
    | --- | --- |
    | `VITE_API_URL` | `https://<your-api>.vercel.app/api` |
 
-   Vite inlines this at build time, so set it **before** the first build. After
-   changing it you must redeploy.
+   Use the API **deployment** address, not the Vercel dashboard page
+   (`https://vercel.com/<team>/<project>`). Vite inlines this at build time, so
+   set it **before** the first build and redeploy after changing it. Set it for
+   both **Production** and **Preview**: preview URLs such as
+   `frontend-gamma-five-15.vercel.app` are built with the Preview variables.
 5. Deploy, then go back to the **API** project and set `CORS_ORIGIN` to the
    client URL (`https://<your-client>.vercel.app`) and redeploy.
 
@@ -492,7 +495,8 @@ handling real customer money you should also:
 | Symptom | Fix |
 | --- | --- |
 | `Request failed (404)` on signup | Only the frontend is running. Use `npm run dev` or `npm start` after `npm run build`. |
-| `Cannot reach the server` | Start the API with `npm run dev:server` and check port `5000`. |
+| `Cannot reach the server` locally | Start the API with `npm run dev` (or `npm run dev:server`) and check port `5000`. |
+| `Cannot reach the server` on Vercel | `VITE_API_URL` is wrong. It must be the **API deployment URL ending in `/api`** (e.g. `https://your-api.vercel.app/api`), not the Vercel dashboard link (`https://vercel.com/<team>/<project>`). Set it for Production **and** Preview, then redeploy the frontend. |
 | `DATABASE_URL is missing` | Copy `backend/.env.example` to `backend/.env` and set the connection string. |
 | `JWT_SECRET is missing` | Add a long random `JWT_SECRET` to `backend/.env`. |
 | Port 5000 in use | Change `PORT` in `backend/.env` and the proxy target in `frontend/vite.config.js`. |
