@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { pool } from '../db.js';
 import { signToken } from '../auth.js';
 import { getAccount, ensureCardRow, publicCard } from '../ledger.js';

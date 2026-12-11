@@ -15,7 +15,7 @@ import {
   maskCard,
   monthKey,
   monthLabel,
-} from '../server/helpers.js';
+} from '../helpers.js';
 
 test('clean trims and normalises nullish values', () => {
   assert.equal(clean('  hello  '), 'hello');

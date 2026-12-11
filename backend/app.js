@@ -2,7 +2,7 @@ import './env.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,7 @@ import cronRoutes from './routes/cron.routes.js';
 /**
  * The Express application, without any listener.
  *
- * `server/index.js` starts it on a port for local development and for
+ * `backend/index.js` starts it on a port for local development and for
  * single-server hosting. Vercel imports this same app as a single Function.
  */
 const app = express();
@@ -125,7 +125,7 @@ app.use('/api', cronRoutes);
 /* ------------------------------------------------------------------ */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const distDir = path.resolve(__dirname, '../dist');
+const distDir = path.resolve(__dirname, '../frontend/dist');
 
 if (!isVercel && fs.existsSync(distDir)) {
   app.use(

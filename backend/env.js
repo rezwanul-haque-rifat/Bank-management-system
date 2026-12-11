@@ -14,6 +14,6 @@ import { fileURLToPath } from 'node:url';
  * Existing environment variables (for example from the hosting provider) win:
  * dotenv never overwrites values that are already set.
  */
-const envPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.env');
+const envPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.env');
 
 dotenv.config({ path: envPath });

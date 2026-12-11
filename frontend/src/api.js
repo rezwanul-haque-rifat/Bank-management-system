@@ -27,7 +27,7 @@ export function clearToken() {
 const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 
 const OFFLINE_MESSAGE =
-  'Cannot reach the server. Start the backend with "npm run dev" inside the web folder.';
+  'Cannot reach the server. Start the API with "npm run dev" (or "npm run dev:server") in the project root.';
 
 // When the built app is opened with a plain static server (VS Code Live
 // Server, `python -m http.server`, etc.) there is no /api route, so requests

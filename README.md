@@ -50,15 +50,15 @@ modern banking product.
 | Layer | Technology |
 | --- | --- |
 | Frontend | React 18, React Router 7, Vite 6, Recharts, Lucide icons, hand-written CSS design system |
-| Backend | Node.js 18+, Express 4, JWT, Helmet, express-rate-limit |
+| Backend | Node.js 22, Express 4, JWT, Helmet, express-rate-limit |
 | Database | PostgreSQL (tested on Neon), `pg` connection pool |
-| Tooling | npm, concurrently, Vite build |
+| Tooling | npm, Vite build, Node's built-in test runner |
 
 ---
 
 ## Requirements
 
-- Node.js **20+** (Node 22+ recommended)
+- Node.js **22+**
 - A PostgreSQL 14+ database (Neon works out of the box)
 - Internet access for the cloud database
 
@@ -68,8 +68,12 @@ modern banking product.
 
 ```bash
 cd C:\Rifat\BankManagement\web
-npm install
+npm run install:all
 ```
+
+`install:all` installs the two independent packages: `frontend/` (React + Vite)
+and `backend/` (Express API). The root `package.json` is only an orchestrator and
+has no dependencies of its own.
 
 ### Development (frontend + backend together)
 
@@ -83,7 +87,8 @@ npm run dev
 | API | http://localhost:5000/api |
 
 `npm run dev` starts both processes. Vite proxies `/api` to Express, so opening
-the frontend through Vite is required during development.
+the frontend through Vite is required during development. You can also run them
+separately with `npm run dev:client` and `npm run dev:server` in two terminals.
 
 ### Production build
 
@@ -92,7 +97,7 @@ npm run build
 npm start
 ```
 
-- App and API: **http://localhost:5000** (Express serves `dist` and the API)
+- App and API: **http://localhost:5000** (Express serves `frontend/dist` and the API)
 
 ### Tests
 
@@ -100,10 +105,10 @@ npm start
 npm test
 ```
 
-Unit tests use Node's built-in test runner and cover validation, IDs, card
-masking, money formatting and month helpers. A production team should add
-Supertest API tests and Playwright browser tests to CI as described in the
-hardening checklist.
+Unit tests use Node's built-in test runner (`backend/tests` for validation, IDs
+and money helpers; `frontend/tests` for formatting utilities). A production team
+should add Supertest API tests and Playwright browser tests to CI as described in
+the hardening checklist.
 
 ### Demo account
 
@@ -118,7 +123,21 @@ The login page also has a **Try the demo account** shortcut that fills the form.
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set:
+The two packages read their own environment files:
+
+| File | Used by | Committed |
+| --- | --- | --- |
+| `backend/.env` | Express API | no (ignored) |
+| `frontend/.env` | Vite build/dev | no (ignored) |
+
+Start from the examples:
+
+```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+```
+
+`backend/.env`:
 
 ```dotenv
 DATABASE_URL=postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
@@ -146,11 +165,14 @@ SMTP_APP_PASSWORD=your-16-character-app-password
 - `CRON_SECRET` — protects `GET /api/cron/scheduled-transfers`. Required on
   Vercel; the Cron job sends it as `Authorization: Bearer <CRON_SECRET>`.
 
-To point the frontend at a different API host:
+To point the frontend at a different API host, set it in `frontend/.env`:
 
 ```dotenv
 VITE_API_URL=https://your-api.example.com/api
 ```
+
+Leave `VITE_API_URL` unset for local development (Vite proxies `/api` to
+`http://127.0.0.1:5000`) and for single-server hosting (same origin).
 
 ---
 
@@ -251,12 +273,12 @@ All routes are prefixed with `/api`. Protected routes require
 
 ```
 web/
-├─ server/                  # API (deployed as its own Vercel project)
+├─ backend/                 # Express API (deployed as its own Vercel project)
 │  ├─ app.js                # Express app, security, static hosting, errors
 │  ├─ index.js              # Server entry: listen + background worker
 │  ├─ init.js               # Lazy, cached DB/schema bootstrap
 │  ├─ db.js                 # PostgreSQL pool from DATABASE_URL
-│  ├─ env.js                # Loads web/.env
+│  ├─ env.js                # Loads backend/.env
 │  ├─ auth.js               # JWT signing + session validation
 │  ├─ helpers.js            # Validation, amounts, IDs, dates
 │  ├─ ledger.js             # Balance, debits, transfers, limits, reads
@@ -264,8 +286,9 @@ web/
 │  ├─ notify.js             # Notification helper
 │  ├─ schema.js             # Additive migrations
 │  ├─ scheduler.js          # Scheduled-transfer worker
-│  ├─ package.json          # Dependencies for the API project
+│  ├─ package.json          # API dependencies + scripts
 │  ├─ vercel.json           # Cron config for the API project
+│  ├─ tests/                # API unit tests (validation, IDs, money)
 │  └─ routes/
 │     ├─ auth.routes.js
 │     ├─ account.routes.js
@@ -273,19 +296,38 @@ web/
 │     ├─ transactions.routes.js
 │     ├─ features.routes.js
 │     └─ cron.routes.js
-├─ src/
-│  ├─ pages/                # Login, Signup, Dashboard, Transactions, ...
-│  ├─ components/           # AppShell, UI primitives, toasts, charts
-│  ├─ api.js                # Fetch client + CSV download
-│  ├─ auth.jsx              # Auth context
-│  ├─ theme.jsx             # Dark/light theme
-│  └─ styles.css            # Design system + responsive rules
-├─ public/icon/             # Brand assets
-├─ tests/                   # Node unit tests
-├─ vercel.json              # Client (Vite/SPA) config
-├─ dist/                    # Production build output
-└─ index.html
+├─ frontend/                # React client (deployed as its own Vercel project)
+│  ├─ src/
+│  │  ├─ pages/             # Login, Signup, Dashboard, Transactions, ...
+│  │  ├─ components/        # AppShell, UI primitives, toasts, charts
+│  │  ├─ api.js             # Fetch client + CSV download
+│  │  ├─ auth.jsx           # Auth context
+│  │  ├─ theme.jsx          # Dark/light theme
+│  │  └─ styles.css         # Design system + responsive rules
+│  ├─ public/icon/          # Brand assets
+│  ├─ tests/                # Client unit tests (formatting utilities)
+│  ├─ index.html
+│  ├─ vite.config.js        # Dev server + /api proxy to the backend
+│  ├─ package.json          # Client dependencies + scripts
+│  └─ vercel.json           # Client (Vite/SPA) config
+├─ scripts/dev.mjs          # Runs backend + frontend together
+├─ package.json             # Orchestrator scripts (no dependencies)
+└─ README.md
 ```
+
+`frontend/` and `backend/` are fully independent packages: each has its own
+`package.json`, lockfile, `node_modules` and `.env`. The root package only wires
+them together:
+
+| Command | Effect |
+| --- | --- |
+| `npm run install:all` | Install both packages |
+| `npm run dev` | Run API + Vite dev server together |
+| `npm run dev:server` | API only (`backend`, port 5000) |
+| `npm run dev:client` | Vite only (port 5173) |
+| `npm run build` | Build the client into `frontend/dist` |
+| `npm start` | Serve the built client + API from Express |
+| `npm test` | Run both test suites |
 
 ---
 
@@ -296,13 +338,13 @@ that share one PostgreSQL database:
 
 | Project | Root Directory | Framework | Purpose |
 | --- | --- | --- | --- |
-| Client | `.` (repository root) | Vite | Static React app + SPA routing |
-| API | `server` | Express (auto-detected) | Express app as one Vercel Function |
+| Client | `frontend` | Vite | Static React app + SPA routing |
+| API | `backend` | Express (auto-detected) | Express app as one Vercel Function |
 
 The two configs live in different folders, so the projects never interfere:
 
-- `vercel.json` (root) → client build + SPA fallback to `index.html`
-- `server/vercel.json` → scheduled-transfer Cron job
+- `frontend/vercel.json` → client build + SPA fallback to `index.html`
+- `backend/vercel.json` → scheduled-transfer Cron job
 
 ### 1. Prepare the database (Neon)
 
@@ -315,7 +357,7 @@ The two configs live in different folders, so the projects never interfere:
 
 1. Push this repository to GitHub (already done).
 2. Go to <https://vercel.com/new> → import the repository.
-3. Set **Root Directory** to `server`.
+3. Set **Root Directory** to `backend`.
 4. Leave **Framework Preset** on *Auto* — Vercel detects Express. If asked,
    choose **Express**. Build command and output directory stay empty.
 5. Add these **Environment Variables** (Production + Preview):
@@ -344,9 +386,9 @@ every route already lives under `/api`, e.g.
 ### 3. Deploy the client
 
 1. <https://vercel.com/new> → import the **same** repository again.
-2. **Root Directory**: leave as `.` (the repository root).
+2. **Root Directory**: `frontend`.
 3. **Framework Preset**: Vite (auto-detected). Build `npm run build`,
-   output `dist` — both come from `vercel.json`.
+   output `dist` — both come from `frontend/vercel.json`.
 4. Add one environment variable:
 
    | Variable | Value |
@@ -363,7 +405,7 @@ every route already lives under `/api`, e.g.
 Serverless functions cannot keep `setInterval` alive, so the worker runs
 through a Cron job instead:
 
-- `server/vercel.json` registers `GET /api/cron/scheduled-transfers` once a day
+- `backend/vercel.json` registers `GET /api/cron/scheduled-transfers` once a day
   (`0 0 * * *`), which is the maximum frequency allowed on the Hobby plan.
 - On the Pro plan change it to `*/5 * * * *` for a five-minute cadence.
 - On Hobby you can also use a free external cron service (for example
@@ -378,12 +420,12 @@ worker every 30 seconds and the endpoint works without a secret.
 ### 5. Deploying from the CLI (optional)
 
 ```bash
-# API (from the server folder, linked to the API project)
-cd server
+# API (from the backend folder, linked to the API project)
+cd backend
 npx vercel --prod
 
-# Client (from the repository root, linked to the client project)
-cd ..
+# Client (from the frontend folder, linked to the client project)
+cd ../frontend
 npx vercel --prod
 ```
 
@@ -392,8 +434,8 @@ deployments stay separate.
 
 ### 6. Vercel caveats worth knowing
 
-- **`dist/` static hosting inside Express is ignored on Vercel.** The API
-  project only serves `/api/*`; the client project serves the UI and rewrites
+- **`frontend/dist` static hosting inside Express is ignored on Vercel.** The
+  API project only serves `/api/*`; the client project serves the UI and rewrites
   unknown paths to `index.html`.
 - **Cold starts re-run the schema bootstrap.** It is idempotent and cached per
   instance, so this only adds a little latency on the first request.
@@ -448,9 +490,9 @@ handling real customer money you should also:
 | --- | --- |
 | `Request failed (404)` on signup | Only the frontend is running. Use `npm run dev` or `npm start` after `npm run build`. |
 | `Cannot reach the server` | Start the API with `npm run dev:server` and check port `5000`. |
-| `DATABASE_URL is missing` | Create `.env` from `.env.example` and set the connection string. |
-| `JWT_SECRET is missing` | Add a long random `JWT_SECRET` to `.env`. |
-| Port 5000 in use | Change `PORT` in `.env` and the proxy target in `vite.config.js`. |
+| `DATABASE_URL is missing` | Copy `backend/.env.example` to `backend/.env` and set the connection string. |
+| `JWT_SECRET is missing` | Add a long random `JWT_SECRET` to `backend/.env`. |
+| Port 5000 in use | Change `PORT` in `backend/.env` and the proxy target in `frontend/vite.config.js`. |
 | Database connection failed | Check `DATABASE_URL`, network access and SSL settings. |
 | Scheduled transfer failed | Check the balance and card limits at the scheduled time; the reason is shown in **Scheduled → History** and in notifications. |
 | Old session stopped working | PIN changes invalidate existing tokens by design. Sign in again. |
